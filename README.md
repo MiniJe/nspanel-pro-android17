@@ -33,7 +33,8 @@ You build your own, from your own panel's backup, as in the two base projects.
 | Wi-Fi at that temporary spot | four link drops in the first seven hours (31 s to 12 min), each recovered without a restart; cause not known |
 | Heavy graphics load | 45 minutes at 400 MHz GPU on the fixed image; the unfixed image died after 10–11 minutes |
 | Cause of the freezes | **not understood**, only avoided (no deep idle; GPU now pinned at 200 MHz) |
-| Zigbee | only the serial link to the radio was checked, not a Zigbee network |
+| Speaker and microphones | work, driven straight through ALSA from the PC: the speaker was heard, the two digital microphones hear a voice 30 dB above the room. Not tested through Android |
+| Zigbee | the radio answers, scans and forms a network; **no device was ever paired** |
 | Rescue through Loader mode | reading was tested; **writing was never tried** |
 | Return to factory Android 8.1 | automatic during the trial stage; after the permanent stage only through Loader mode, untested |
 
@@ -74,14 +75,17 @@ Details: [docs/how-it-works.md](docs/how-it-works.md).
    must never be written.
 4. [docs/stability.md](docs/stability.md): the crashes, the measurements, the fix.
 5. [docs/guard.md](docs/guard.md): restart notifications in Home Assistant.
-6. [docs/timeline.md](docs/timeline.md): the whole story, in order.
+6. [docs/peripherals.md](docs/peripherals.md): speaker, microphones and the
+   Zigbee radio.
+7. [docs/timeline.md](docs/timeline.md): the whole story, in order.
 
 ## Language
 
 The scripts, their comments and their messages are in Romanian. They were tested
 on the panel in that form, several of them write partitions, and the panel was
 about to be closed and mounted on a wall, so they were published as tested rather
-than translated and left untested. The documentation is in English. A short
+than translated and left untested. The sound and Zigbee scripts came later and
+follow the same habit. The documentation is in English. A short
 glossary:
 
 | Script | What it does |
@@ -96,6 +100,9 @@ glossary:
 | `compileaza-kernel.sh` | rebuilds the kernel with `kernel-patches/` |
 | `salvare/salvare.sh` | rescue: reads the panel in Loader mode |
 | `paznic/` | the guard |
+| `sunet.sh`, `sunet/` | sound: `pregateste` prepare, `stare` status, `deschide` open, `difuzor` speaker, `microfon` microphone, `bucla` loop, `curata` clean up |
+| `voce.sh` | the panel speaks and listens: `apel` call, `spune` say, `intreaba` ask (Windows only) |
+| `zigbee/ezsp.py` | Zigbee radio: `stare` status, `ecou` echo, `energie` energy scan, `retele` networks, `memorie` stored network, `retea` trial network |
 | `urmareste.sh`, `stres.sh`, `placa-video.sh`, `stari-repaus.sh`, `viteza-memorie.py`, `porneste-*.sh` | the lab: monitoring, memory stress, GPU load, idle states, DDR speed |
 
 Where a comment in a script points to a section of "README", it means the

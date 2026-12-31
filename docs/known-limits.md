@@ -38,11 +38,19 @@
   loader's fallback fail, the rescue path is reasoned, not proven.
 - Going back to factory Android 8.1 after the permanent install.
 - Updating over Wi-Fi adb instead of USB.
-- A Zigbee network. The radio (EFR32MG21 on `/dev/ttyS5`, 115200 baud) answers
-  the EZSP `version` command under Android 17 (EZSP 8, stack 6.10.1, factory
-  firmware), and that is all that was checked.
-- Bluetooth, the microphone, the speaker, the proximity and light sensors. Refer
-  to the base project for what works there.
+- A Zigbee device. The radio answers, scans and forms a trial network under
+  Android 17 with its factory firmware, but nothing was ever paired to it and no
+  Zigbee traffic was seen. See [peripherals.md](peripherals.md).
+- Sound through Android. The speaker and the two microphones work when driven
+  straight through ALSA from the PC; playback and recording through Android's
+  own audio path, echo cancelling and the speaker-to-microphone loop were not
+  tried. See [peripherals.md](peripherals.md).
+- Bluetooth, the proximity and light sensors. Refer to the base project for
+  what works there.
+- Most of the published copies of `sunet.sh`, `voce.sh` and `zigbee/ezsp.py`.
+  They differ from the ones that ran only in where they read the panel's
+  address from, and in that form only the silent checks were run
+  (`sunet.sh stare`, `sunet.sh deschide`, `ezsp.py stare`).
 - The parameterised version of the guard against a real panel
   ([guard.md](guard.md)).
 
@@ -57,6 +65,7 @@
   suits a panel you need to reach without opening it; it is not what you want on
   an untrusted network.
 - Scripts, comments and messages are in Romanian.
+- `voce.sh` needs Windows: the voice comes from `System.Speech`.
 
 **Housekeeping**
 
@@ -64,5 +73,6 @@
   `proba.sh` is only for the trial stage; the `porneste-*.sh` and `viteza-memorie.py`
   files belong to experiments that are over). They are published as a record.
 - `out/` collects logs with your Wi-Fi name, the access points around you, your
-  panel's MAC and serial, and your adb public key. It is in `.gitignore`. Keep it
+  panel's MAC and serial, and your adb public key; `out/sunet/` collects
+  recordings of the room the panel is in. It is in `.gitignore`. Keep it
   there.

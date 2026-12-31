@@ -108,6 +108,18 @@ privacy. Hence: a newer Android, without giving up the way back.
 - 07:05: the same boot as 14:16, 16 h 48 min. No restart, no link drop since
   20:39, clean kernel log, nothing in pstore. Signal -67 dBm. Average
   temperature 72 °C until about 02:00, 68 °C after.
+- 07:24: the Zigbee radio, through a small EZSP client written for the
+  occasion. It answers, echoes 270 frames without an error, hears the house's
+  Zigbee network, remembers none of its own, and forms and leaves a trial
+  network. Channels 21 to 24 are drowned by the panel's own Wi-Fi.
+- 07:33: the microphones, in a quiet room. Two of the four digital channels
+  are the microphones; the codec's own inputs read zero.
+- 16:43: the first sound from the speaker, a chime and a synthesised voice
+  calling the panel's future user, who was standing next to it. It was heard.
+- 16:46: the panel asks a question aloud and listens. A one-second answer
+  comes back 30 dB above the room; then about 25 hand claps, which the panel
+  counts and reports. It hears; it does not understand words.
+- 16:57: the repository goes public.
 
 ## What those days taught
 
