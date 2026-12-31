@@ -1,0 +1,204 @@
+#!/bin/busybox sh
+# Încărcătorul în două etape pentru NSPanel Pro 86 (mylan, 2026-12-27).
+#
+# Stă în partiția `recovery`, cu DTB-ul original al producătorului la blocul 13:
+# U-Boot se blochează pe un DTB mainline (incidentul WallView, 2026-11-11), iar cu
+# cel original butonul BOOT rămâne funcțional. Citește imaginea Android 17 din
+# partiția `backup`, îi verifică suma SHA-256 și o pornește cu kexec.
+#
+# Scrie numai în `misc`: contorul de porniri (sectorul 2046), jurnalul
+# (sectoarele 4096-6143) și, după MAX_TRIES porniri nereușite, zerouri peste
+# comanda de pornire (primii 32 KiB), ca U-Boot să revină la sistemul original.
+# Din 2026-12-29: o imagine cu mylan.permanent=1 în linia de comandă nu mai duce
+# la sistemul original după porniri neconfirmate, doar dacă nu trece verificarea.
+#
+# Din 2026-12-29 (v3): a doua copie a sistemului, la începutul partiției `cache`.
+# Se pornește când imaginea din `backup` nu trece verificarea (de pildă o scriere
+# întreruptă) sau după MAX_TRIES porniri neconfirmate (o imagine nouă care nu
+# reușește să pornească). Android află de unde a pornit din androidboot.mylan_slot.
+# Ideea și adresele: https://github.com/bzumik1/wallview (MIT).
+
+/bin/busybox --install -s /bin
+export PATH=/bin
+mkdir -p /proc /sys /dev /tmp
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+[ -c /dev/console ] && exec </dev/console >/dev/console 2>&1
+
+TRIES_SECTOR=2046
+TRIES_PREFIX=MYLAN-TRIES=
+MAX_TRIES=3
+LOG_SECTOR=4096
+LOG_SECTORS=2048
+PAGE=2048
+LOG=/tmp/loader.log
+
+say() { echo "mylan-loader: $*" | tee -a "$LOG"; }
+
+find_partition() {
+	for uevent in /sys/class/block/*/uevent; do
+		grep -qx "PARTNAME=$1" "$uevent" && sed -n 's/^DEVNAME=//p' "$uevent"
+	done | head -n 1
+}
+
+misc=""
+slot=""
+attempt=0
+while [ $attempt -lt 60 ]; do
+	misc=$(find_partition misc)
+	slot=$(find_partition backup)
+	[ -n "$misc" ] && [ -n "$slot" ] && break
+	attempt=$((attempt + 1))
+	sleep 0.5
+done
+main=$slot
+spare=$(find_partition cache)
+
+read_tries() {
+	value=$(dd if="/dev/$misc" bs=512 skip=$TRIES_SECTOR count=1 2>/dev/null | tr -d '\0')
+	number=${value#"$TRIES_PREFIX"}
+	case "$value" in
+	"$TRIES_PREFIX"[0-9]|"$TRIES_PREFIX"[0-9][0-9]) echo "$number" ;;
+	*) echo 0 ;;
+	esac
+}
+
+write_tries() {
+	printf '%s%s' "$TRIES_PREFIX" "$1" |
+		dd of="/dev/$misc" bs=512 seek=$TRIES_SECTOR count=1 conv=sync,fsync,notrunc 2>/dev/null
+}
+
+save_log() {
+	[ -n "$misc" ] || return
+	{ cat "$LOG"; echo "--- cmdline"; cat /proc/cmdline; echo "--- dmesg"; dmesg; } |
+		head -c $((LOG_SECTORS * 512)) > /tmp/log.full
+	dd if=/dev/zero of="/dev/$misc" bs=512 seek=$LOG_SECTOR count=$LOG_SECTORS conv=notrunc 2>/dev/null
+	dd if=/tmp/log.full of="/dev/$misc" bs=512 seek=$LOG_SECTOR conv=notrunc,fsync 2>/dev/null
+	sync
+}
+
+# Înapoi la sistemul original: fără comandă în misc, U-Boot pornește `boot`.
+back_to_stock() {
+	say "revin la sistemul original: $1"
+	if [ -n "$misc" ]; then
+		dd if=/dev/zero of="/dev/$misc" bs=512 count=64 conv=notrunc,fsync 2>/dev/null
+		write_tries 0
+	fi
+	save_log
+	sleep 1
+	reboot -f
+	sleep 60
+}
+
+u32() { od -An -t u4 -j "$1" -N 4 "/dev/$slot" | tr -d ' '; }
+text() { dd if="/dev/$slot" bs=1 skip="$1" count="$2" 2>/dev/null | tr -d '\0'; }
+
+# Watchdogul PX30 (dw_wdt). DTB-ul original îl ține dezactivat, deci kernelul
+# încărcătorului nu îl hrănește; dacă rulează deja, saltul trebuie să încapă în
+# timpul lui. Doar pe PX30: în altă parte adresa nu există.
+watchdog_state() {
+	tr '\0' '\n' < /proc/device-tree/compatible | grep -q px30 || return 0
+	say "watchdog, uptime $(cut -d' ' -f1 /proc/uptime): CR=$(devmem 0xff1e0000 32) TORR=$(devmem 0xff1e0004 32) CCVR=$(devmem 0xff1e0008 32)"
+}
+watchdog_feed() {
+	tr '\0' '\n' < /proc/device-tree/compatible | grep -q px30 || return 0
+	devmem 0xff1e000c 32 0x76
+}
+
+# take <pagina de început> <octeți> <fișier>
+take() {
+	dd if="/dev/$slot" bs=$PAGE skip="$1" count=$((($2 + PAGE - 1) / PAGE)) 2>/dev/null |
+		head -c "$2" > "$3"
+	[ "$(stat -c %s "$3")" = "$2" ]
+}
+
+load_slot() {
+	[ "$(dd if="/dev/$slot" bs=8 count=1 2>/dev/null)" = "ANDROID!" ] || { say "fără imagine în $slot"; return 1; }
+	kernel_size=$(u32 8)
+	ramdisk_size=$(u32 16)
+	dtb_size=$(u32 24)
+	[ "$(u32 36)" = $PAGE ] || { say "pagină neașteptată"; return 1; }
+	for size in "$kernel_size" "$ramdisk_size" "$dtb_size"; do
+		[ "$size" -gt 0 ] && [ "$size" -lt 117440512 ] || { say "mărime greșită: $size"; return 1; }
+	done
+	next=1
+	take $next "$kernel_size" /tmp/Image || { say "kernel citit incomplet"; return 1; }
+	next=$((next + (kernel_size + PAGE - 1) / PAGE))
+	take $next "$ramdisk_size" /tmp/initrd || { say "ramdisk citit incomplet"; return 1; }
+	next=$((next + (ramdisk_size + PAGE - 1) / PAGE))
+	take $next "$dtb_size" /tmp/slot.dtb || { say "DTB citit incomplet"; return 1; }
+	# Linia de comandă stă în ambele câmpuri ale antetului (512 + 1024 octeți).
+	cmdline="$(text 64 512)$(text 608 1024)"
+	# Câmpul id: SHA-256 peste kernel, ramdisk, DTB și linia de comandă.
+	want=$(od -An -v -t x1 -j 576 -N 32 "/dev/$slot" | tr -d ' \n')
+	have=$({ cat /tmp/Image /tmp/initrd /tmp/slot.dtb; printf '%s' "$cmdline"; } | sha256sum | cut -d' ' -f1)
+	[ "$want" = "$have" ] || { say "suma de control nu se potrivește: $want / $have"; return 1; }
+	# Ce pune U-Boot în mod normal în linia de comandă.
+	for word in $(cat /proc/cmdline); do
+		case "$word" in
+		androidboot.serialno=*|androidboot.mode=*|storagemedia=*) cmdline="$cmdline $word" ;;
+		esac
+	done
+	cmdline="$cmdline androidboot.mylan_slot=$slot_name"
+	say "imagine verificată: kernel $kernel_size, ramdisk $ramdisk_size, DTB $dtb_size"
+	# -i: fără suma din purgatory. Aceea se calculează cu memoria cache oprită, cam
+	# 1 s pe MB; la prima probă (2026-12-27) panoul a repornit înainte de final.
+	# Imaginea tocmai a fost verificată mai sus.
+	kexec -i -c -l /tmp/Image --initrd=/tmp/initrd --dtb=/tmp/slot.dtb --command-line="$cmdline" >> "$LOG" 2>&1 ||
+		{ say "kexec nu a încărcat imaginea"; return 1; }
+}
+
+# try_slot <dispozitiv> <backup|cache>: verifică și încarcă imaginea de acolo.
+# Rezerva din `cache` contează numai dacă e o imagine permanentă: una de probă ar
+# căuta /data într-o zonă care nu mai există.
+try_slot() {
+	slot=$1
+	slot_name=$2
+	[ -n "$slot" ] || { say "partiția $slot_name lipsește"; return 1; }
+	load_slot || return 1
+	permanent=nu
+	case " $cmdline " in *" mylan.permanent=1 "*) permanent=da ;; esac
+	if [ "$slot_name" = cache ] && [ $permanent != da ]; then
+		say "imaginea din cache nu e permanentă, o ignor"
+		return 1
+	fi
+	chosen=$slot_name
+}
+
+say "pornit, uptime $(cut -d' ' -f1 /proc/uptime), misc=$misc, backup=$main, cache=$spare"
+[ -n "$misc" ] && [ -n "$main" ] || back_to_stock "partițiile nu au apărut"
+
+tries=$(($(read_tries) + 1))
+# După MAX_TRIES porniri neconfirmate, rezerva are întâietate.
+order="backup cache"
+[ $tries -le $MAX_TRIES ] || order="cache backup"
+chosen=""
+for name in $order; do
+	case $name in
+	backup) try_slot "$main" backup && break ;;
+	cache) try_slot "$spare" cache && break ;;
+	esac
+done
+[ -n "$chosen" ] || back_to_stock "nicio imagine nu poate fi pornită"
+
+# O imagine permanentă (mylan.permanent=1 în linia ei de comandă) are /data în
+# `userdata`: sistemul original nu mai poate porni cu acele date, deci revenirea
+# la el nu ar mai fi o plasă de siguranță, ci un panou oprit la logo. O imagine
+# verificată se pornește atunci oricâte încercări neconfirmate au fost.
+if [ $tries -gt $MAX_TRIES ]; then
+	[ $permanent = da ] || back_to_stock "$MAX_TRIES porniri fără confirmare de la Android 17"
+	[ $tries -le 99 ] || tries=99
+	say "pornirea $tries fără confirmare; pornesc imaginea permanentă din $chosen"
+else
+	say "pornirea $tries din $MAX_TRIES, din $chosen"
+fi
+write_tries $tries
+save_log
+watchdog_state
+sleep 1
+watchdog_state
+save_log
+watchdog_feed
+kexec -e
+back_to_stock "kexec -e a eșuat"

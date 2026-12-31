@@ -1,0 +1,26 @@
+input: hynitron_cstxxx: ignore reports with more touches than the buffer holds
+
+The touch count comes from the controller (7 bits). With 6 or more, the check
+byte was read past the 28 bytes of the buffer: with UBSAN_TRAP, a kernel
+panic at a touch (2026-12-29, 04:39, after 8 h 35 min of uptime).
+
+--- a/drivers/input/touchscreen/hynitron_cstxxx.c	2026-12-29 02:42:23.708873921 +0000
++++ b/drivers/input/touchscreen/hynitron_cstxxx.c	2026-12-29 02:42:23.729047947 +0000
+@@ -315,6 +315,17 @@
+ 
+ 	touch_cnt = buf[5] & CST3XX_TOUCH_COUNT_MASK;
+ 	/*
++	 * The buffer holds max_touch_num touches. The controller reports more
++	 * at times (a palm on the panel): such a report cannot be read, and
++	 * its check byte would be looked for past the end of the buffer.
++	 */
++	if (touch_cnt > ts_data->chip->max_touch_num ||
++	    touch_cnt * 5 + 2 >= sizeof(buf)) {
++		dev_warn_ratelimited(&client->dev,
++			"cst3xx: %u touches, report ignored\n", touch_cnt);
++		return;
++	}
++	/*
+ 	 * Check the check bit of the last touch slot. The check bit is
+ 	 * always present after touch point 1 for valid data, and then
+ 	 * appears as the last byte after all other touch data.

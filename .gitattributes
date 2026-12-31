@@ -1,0 +1,3 @@
+# Shell scripts run in Git Bash, in Linux containers and on the panel:
+# keep LF everywhere, whatever the checkout machine prefers.
+* text=auto eol=lf

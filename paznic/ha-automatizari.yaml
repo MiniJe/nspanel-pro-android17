@@ -1,0 +1,82 @@
+# Automatizările din Home Assistant pentru paznicul panoului (paznic.sh).
+# Exemplu pentru valorile implicite din paznic.sh (TEMA=nspanel, NUME_PANOU="NSPanel Pro").
+# De schimbat: serviciul de notificare al telefonului tău și, dacă ai alt nume de
+# dispozitiv, identificatorul entității (îl arată Home Assistant după descoperire).
+- id: nspanel_eveniment
+  alias: 'NSPanel Pro: anunț de la paznic'
+  description: Repornirile panoului, anunțate de paznic (paznic.sh). Textul îl scrie paznicul; aici doar
+    se trimite mai departe. „telefon” fals = doar în Home Assistant.
+  triggers:
+  - trigger: mqtt
+    topic: nspanel/eveniment
+  conditions:
+  - condition: template
+    value_template: '{{ trigger.payload_json is defined and trigger.payload_json.titlu
+      is defined }}'
+  actions:
+  - action: persistent_notification.create
+    data:
+      title: '{{ trigger.payload_json.titlu }}'
+      message: '{{ trigger.payload_json.mesaj }} ({{ now().strftime(''%d.%m %H:%M'')
+        }})'
+  - if:
+    - condition: template
+      value_template: '{{ trigger.payload_json.telefon | default(true) }}'
+    then:
+    - action: notify.mobile_app_TELEFONUL_TAU
+      continue_on_error: true
+      data:
+        title: '{{ trigger.payload_json.titlu }}'
+        message: '{{ trigger.payload_json.mesaj }}'
+  mode: queued
+- id: nspanel_tacere
+  alias: 'NSPanel Pro: nu răspunde'
+  description: Paznicul de pe NUC nu mai ajunge la panou de trei minute (off) sau
+    nu mai raportează el însuși (unavailable). Anunțul din Home Assistant dispare
+    singur când panoul răspunde din nou.
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.nspanel_pro_raspunde
+    to:
+    - 'off'
+    - unavailable
+    for: 00:03:00
+    id: tace
+  - trigger: state
+    entity_id: binary_sensor.nspanel_pro_raspunde
+    to: 'on'
+    id: revine
+  actions:
+  - choose:
+    - conditions:
+      - condition: trigger
+        id: tace
+      sequence:
+      - variables:
+          titlu: NSPanel Pro nu răspunde
+          text: '{% if trigger.to_state.state == ''off'' %}Paznicul de pe NUC nu
+            mai ajunge la panou de trei minute. Dacă ecranul e stins sau înghețat,
+            scoate-l și pune-l la loc în priză; dacă arată normal, a pierdut doar
+            Wi-Fi-ul.{% else %}Paznicul de pe NUC nu mai raportează nimic despre
+            panou de câteva minute (containerul panou-paznic sau brokerul MQTT).{%
+            endif %} ({{ now().strftime(''%d.%m %H:%M'') }})'
+      - action: persistent_notification.create
+        data:
+          notification_id: nspanel_tace
+          title: '{{ titlu }}'
+          message: '{{ text }}'
+      - action: notify.mobile_app_TELEFONUL_TAU
+        continue_on_error: true
+        data:
+          title: '{{ titlu }}'
+          message: '{{ text }}'
+          data:
+            tag: nspanel_tace
+    - conditions:
+      - condition: trigger
+        id: revine
+      sequence:
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: nspanel_tace
+  mode: queued

@@ -1,0 +1,12 @@
+# Built images, logs and screenshots: they contain your adb key, vendor
+# firmware, your Wi-Fi name and your neighbours' networks. Never commit them.
+out/
+*.img
+
+# Your own values
+config.env
+paznic/.env
+paznic/stare/
+
+__pycache__/
+*.pyc

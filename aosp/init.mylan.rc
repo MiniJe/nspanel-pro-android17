@@ -1,0 +1,13 @@
+# Varianta în două etape (mylan, 2026-12-27): după o pornire reușită se șterge
+# contorul din misc (sectorul 2046), altfel loader/init revine la sistemul
+# original după trei porniri. Se închide și watchdogul, care altfel repornește
+# panoul la 15 minute (watchdog.open_timeout=900 din boot-v0-stback.img).
+service mylan-confirm /system/bin/sh /vendor/bin/mylan_confirm.sh
+    user root
+    group root
+    seclabel u:r:su:s0
+    oneshot
+    disabled
+
+on property:sys.boot_completed=1
+    start mylan-confirm

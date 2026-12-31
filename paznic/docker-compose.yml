@@ -1,0 +1,19 @@
+# Paznicul panoului (vezi ../docs/guard.md).
+# Rețeaua gazdei: are nevoie de tabela de vecini ca să găsească panoul după MAC.
+# Nu ascultă pe nimic din afară (serverul adb stă pe 127.0.0.1:5038).
+# Seria, adresa MAC și parola MQTT a utilizatorului „paznic” sunt în .env, doar pe
+# gazda paznicului (vezi .env.example).
+services:
+  panou-paznic:
+    build: .
+    image: panou-paznic:1
+    container_name: panou-paznic
+    network_mode: host
+    user: "1000:1000"
+    env_file: .env
+    environment:
+      MQTT_HOST: 127.0.0.1
+      MQTT_USER: paznic
+      TZ: Europe/Bucharest
+    volumes: ["./stare:/stare"]
+    restart: unless-stopped

@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Sarcină grafică</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#123;color:#fff;font:14px sans-serif}
+.s{position:absolute;left:-10%;top:-10%;width:120%;height:120%;will-change:transform,opacity;opacity:.35;mix-blend-mode:screen}
+.b{filter:blur(6px) saturate(1.4)}
+#t{position:fixed;left:6px;top:6px;background:#000a;padding:3px;z-index:999}</style>
+<div id="r"></div><div id="t"></div>
+<script>
+// Straturi cât ecranul, transparente și estompate, compuse de placa video. Alternează
+// la 30 s: „plin” (cadru după cadru) și „rafale” (120 ms lucru, 120 ms pauză), ca
+// placa video să se și oprească, să pornească și să își schimbe viteza.
+const r = document.getElementById('r'), t = document.getElementById('t'), layers = [];
+const say = m => fetch('/log?' + encodeURIComponent(m)).catch(() => {});
+const add = () => { const d = document.createElement('div'), i = layers.length;
+  d.className = i % 4 ? 's' : 's b';
+  d.style.background = `repeating-conic-gradient(hsl(${i * 47} 80% 50%) 0 ${8 + i % 7}deg, transparent 0 ${20 + i % 11}deg)`;
+  r.append(d); layers.push(d); };
+for (let i = 0; i < 6; i++) add();
+let frames = 0, last = performance.now(); const begin = last;
+say('start ' + navigator.userAgent.match(/Chrome\/\d+/));
+const draw = now => {
+  const full = Math.floor((now - begin) / 30000) % 2 === 0;
+  if (full || now % 240 < 120) {
+    layers.forEach((d, i) => { d.style.transform = `rotate(${now / (40 + i * 9) * (i % 2 ? 1 : -1)}deg) scale(${1.2 + .2 * Math.sin(now / 700 + i)})`; });
+    frames++;
+  }
+  if (now - last > 5000) {
+    const fps = frames * 1000 / (now - last);
+    // în „plin” potrivește numărul de straturi ca placa să fie mereu ocupată (12–25 cadre/s)
+    if (full && fps > 25 && layers.length < 60) { add(); add(); add(); }
+    else if (full && fps < 12 && layers.length > 3) layers.pop().remove();
+    const m = `${full ? 'plin' : 'rafale'} ${fps.toFixed(1)} cadre/s, ${layers.length} straturi`;
+    t.textContent = m; say(m); frames = 0; last = now;
+  }
+  requestAnimationFrame(draw);
+};
+requestAnimationFrame(draw);
+</script>
