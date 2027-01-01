@@ -3,12 +3,18 @@
 #
 # Rulează pe NUC. O dată la INTERVAL secunde întreabă panoul prin ADB pe Wi-Fi și
 # publică în Mosquitto ce află; Home Assistant primește totul prin descoperire MQTT,
-# ca un dispozitiv cu numele din NUME_PANOU. Paznicul doar citește: nu repornește și nu schimbă
-# nimic pe panou. Singura excepție e „adb root”, o dată după fiecare pornire a
-# panoului, fără de care jurnalul dinaintea resetării (pstore) nu poate fi citit.
+# ca un dispozitiv cu numele din NUME_PANOU. Paznicul nu repornește panoul și nu scrie nimic în
+# memoria lui. Face două lucruri, o dată după fiecare pornire a panoului:
+#   - „adb root”, fără de care jurnalul dinaintea resetării (pstore) nu poate fi citit;
+#   - dacă PLAFON_CPU e dat, pune plafonul de frecvență al procesorului
+#     (scaling_max_freq), care altfel se pierde la fiecare repornire. Fără PLAFON_CPU
+#     paznicul doar citește.
 #
 #   <TEMA>/raspunde   ON / OFF                       la fiecare întrebare
 #   <TEMA>/stare      {temperatura, dashboard, ...}  la fiecare răspuns
+#                          (și: temperatura_gpu, frecventa_gpu, procesor, semnal,
+#                          viteza_wifi, memorie, luminozitate, plafon_cpu; lipsesc dacă
+#                          nu au putut fi citite)
 #   <TEMA>/pornire    {pornit_la, sursa, cauza, ...} păstrat (retained)
 #   <TEMA>/eveniment  {titlu, mesaj, telefon, ...}   doar când se întâmplă ceva
 #
@@ -28,6 +34,8 @@ TEMA=${TEMA:-nspanel}
 NUME_PANOU=${NUME_PANOU:-NSPanel Pro}
 ID_PANOU=${ID_PANOU:-nspanel_pro}
 STARE=${STARE:-/stare}
+# plafonul de frecvență al procesorului, în kHz (de exemplu 816000); gol = nu se pune
+PLAFON_CPU=${PLAFON_CPU:-}
 export HOME=$STARE
 export ANDROID_ADB_SERVER_PORT=${ANDROID_ADB_SERVER_PORT:-5038}
 
@@ -55,12 +63,23 @@ descopera() { # componentă, id, restul configurației (JSON)
 		'$c + {unique_id: $id, device: $d}' |
 		pub -r -t "homeassistant/$1/$ID_PANOU/$2/config" -s
 }
+masura() { # id, nume, restul configurației: o măsurătoare numerică din <TEMA>/stare
+	descopera sensor "$1" "{\"name\":\"$2\",$3,\"state_class\":\"measurement\",\"suggested_display_precision\":0,\"state_topic\":\"$TEMA/stare\",\"value_template\":\"{{ value_json.$1 | default('') }}\",\"expire_after\":150}"
+}
 anunta_entitatile() {
 	descopera binary_sensor raspunde "{\"name\":\"Răspunde\",\"device_class\":\"connectivity\",\"state_topic\":\"$TEMA/raspunde\",\"expire_after\":150}"
 	descopera sensor pornit_la "{\"name\":\"Pornit la\",\"device_class\":\"timestamp\",\"state_topic\":\"$TEMA/pornire\",\"value_template\":\"{{ value_json.pornit_la }}\"}"
 	descopera sensor sursa "{\"name\":\"Sursa pornirii\",\"icon\":\"mdi:harddisk\",\"state_topic\":\"$TEMA/pornire\",\"value_template\":\"{{ {'backup': 'backup', 'cache': 'rezervă'}.get(value_json.sursa, value_json.sursa) }}\"}"
 	descopera sensor cauza "{\"name\":\"Cauza repornirii\",\"icon\":\"mdi:restart-alert\",\"state_topic\":\"$TEMA/pornire\",\"value_template\":\"{{ value_json.cauza }}\",\"json_attributes_topic\":\"$TEMA/pornire\",\"json_attributes_template\":\"{{ {'detaliu': value_json.detaliu} | tojson }}\"}"
 	descopera sensor temperatura "{\"name\":\"Temperatură\",\"device_class\":\"temperature\",\"unit_of_measurement\":\"°C\",\"state_class\":\"measurement\",\"suggested_display_precision\":0,\"state_topic\":\"$TEMA/stare\",\"value_template\":\"{{ value_json.temperatura }}\",\"expire_after\":150}"
+	masura temperatura_gpu "Temperatură placă video" '"device_class":"temperature","unit_of_measurement":"°C"'
+	masura frecventa_gpu "Frecvența plăcii video" '"device_class":"frequency","unit_of_measurement":"MHz","icon":"mdi:expansion-card"'
+	masura procesor "Procesor" '"unit_of_measurement":"%","icon":"mdi:cpu-64-bit"'
+	masura semnal "Semnal Wi-Fi" '"device_class":"signal_strength","unit_of_measurement":"dBm"'
+	masura viteza_wifi "Viteza legăturii Wi-Fi" '"device_class":"data_rate","unit_of_measurement":"Mbit/s","icon":"mdi:speedometer"'
+	masura memorie "Memorie liberă" '"device_class":"data_size","unit_of_measurement":"MB","icon":"mdi:memory"'
+	masura luminozitate "Luminozitatea ecranului" '"unit_of_measurement":"%","icon":"mdi:brightness-6"'
+	masura plafon_cpu "Plafonul procesorului" '"device_class":"frequency","unit_of_measurement":"MHz","icon":"mdi:speedometer-slow"'
 	descopera binary_sensor dashboard "{\"name\":\"Dashboardul pe ecran\",\"icon\":\"mdi:monitor-dashboard\",\"state_topic\":\"$TEMA/stare\",\"value_template\":\"{{ value_json.dashboard }}\",\"expire_after\":150}"
 }
 
@@ -109,14 +128,18 @@ cauta() {
 # --- cauza repornirii ------------------------------------------------------------
 # Jurnalul kernelului dinaintea resetării rămâne în memorie (pstore), dacă panoul
 # nu a rămas fără curent.
-citeste_pstore() {
+ca_root() { # trece adbd pe root, dacă nu e deja; ține până la repornirea panoului
 	if [ "$(panou id -u)" != 0 ]; then
 		timeout 15 adb -s "$tinta" root >/dev/null 2>&1
 		sleep 4
 		timeout 8 adb connect "$tinta" >/dev/null 2>&1
 		sleep 1
 	fi
-	[ "$(panou id -u)" = 0 ] || return 1
+	[ "$(panou id -u)" = 0 ]
+}
+
+citeste_pstore() {
+	ca_root || return 1
 	panou 'if [ -e /sys/fs/pstore/console-ramoops-0 ]; then cat /sys/fs/pstore/console-ramoops-0; else echo MYLAN-PSTORE-GOL; fi'
 }
 
@@ -188,8 +211,52 @@ pornire_noua() { # $1 = boot_id, $2 = uptime (s), $3 = sursa
 	fi
 }
 
+# --- plafonul procesorului -----------------------------------------------------------
+# Pus o singură dată după fiecare pornire a panoului: pornirea pentru care s-a pus stă
+# în $STARE/plafon_boot. Ce se schimbă apoi de mână pe panou (o probă, o revenire)
+# rămâne neatins până la pornirea următoare. Se scriu numai valori din lista de trepte
+# a procesorului. Trei încercări pe pornire, apoi un anunț în Home Assistant.
+CPUFREQ=/sys/devices/system/cpu/cpufreq/policy0
+plafon_pentru="" plafon_incercari=0
+plafon_esuat() { # $1 = de ce
+	say "plafonul procesorului: $1"
+	eveniment plafon false "$NUME_PANOU: plafonul procesorului nu e pus" \
+		"Paznicul nu a putut pune plafonul de $((PLAFON_CPU / 1000)) MHz după pornire ($1). Panoul merge fără plafon, deci mai cald, până la pornirea următoare sau până e pus de mână."
+}
+pune_plafonul() { # $1 = boot_id, $2 = plafonul citit acum (kHz, poate lipsi)
+	local r era
+	if [ "$2" = "$PLAFON_CPU" ]; then
+		echo "$1" >"$STARE/plafon_boot"
+		say "plafonul procesorului e deja $((PLAFON_CPU / 1000)) MHz"
+		return 0
+	fi
+	[ "$plafon_pentru" = "$1" ] || plafon_pentru=$1 plafon_incercari=0
+	[ $plafon_incercari -lt 3 ] || return 1
+	plafon_incercari=$((plafon_incercari + 1))
+	r=""
+	ca_root && r=$(panou "if grep -qw $PLAFON_CPU $CPUFREQ/scaling_available_frequencies; then echo $PLAFON_CPU >$CPUFREQ/scaling_max_freq; cat $CPUFREQ/scaling_max_freq; else echo NU-E-TREAPTA; fi")
+	if [ "$r" = "$PLAFON_CPU" ]; then
+		echo "$1" >"$STARE/plafon_boot"
+		era=necitit
+		[ -n "$2" ] && era="$(($2 / 1000)) MHz"
+		say "plafonul procesorului pus: $((PLAFON_CPU / 1000)) MHz (era $era)"
+		return 0
+	fi
+	if [ "$r" = NU-E-TREAPTA ]; then
+		plafon_incercari=3
+		plafon_esuat "$PLAFON_CPU kHz nu e printre treptele procesorului"
+	elif [ $plafon_incercari -ge 3 ]; then
+		plafon_esuat "scrierea nu a reușit de trei ori"
+	fi
+	return 1
+}
+
 # --- bucla -----------------------------------------------------------------------
-say "paznicul pornește: seria $SERIE, MAC $MAC, o întrebare la $INTERVAL s"
+if [ -n "$PLAFON_CPU" ] && ! [[ $PLAFON_CPU =~ ^[1-9][0-9]{5,6}$ ]]; then
+	say "PLAFON_CPU=$PLAFON_CPU nu e o frecvență în kHz; plafonul nu se pune"
+	PLAFON_CPU=""
+fi
+say "paznicul pornește: seria $SERIE, MAC $MAC, o întrebare la $INTERVAL s${PLAFON_CPU:+, plafon procesor $((PLAFON_CPU / 1000)) MHz}"
 adb start-server >/dev/null 2>&1
 anunta_entitatile
 [ -s "$STARE/pornire.json" ] && pub -r -t "$TEMA/pornire" -f "$STARE/pornire.json"
@@ -198,6 +265,7 @@ anunta_entitatile
 # „Permiteți depanarea?” la fiecare încercare; de aceea, după două refuzuri la
 # rând, paznicul mai încearcă doar o dată pe oră.
 esecuri=0 cautat_la=0 pauza=0 neautorizat=0 refuzuri=0
+cpu_boot="" cpu_tot=0 cpu_liber=0
 while :; do
 	if [ -z "$tinta" ] && [ $(($(date +%s) - cautat_la)) -ge $pauza ]; then
 		cautat_la=$(date +%s)
@@ -222,6 +290,13 @@ echo S=$(getprop ro.boot.mylan_slot)
 echo T=$(cat /sys/class/thermal/thermal_zone0/temp)
 echo I=$(getprop sys.system_server.start_count)
 echo C=$(getprop sys.boot_completed)
+echo G=$(cat /sys/class/thermal/thermal_zone1/temp)
+echo H=$(cat /sys/class/devfreq/*gpu*/cur_freq)
+echo W=$(cmd wifi status 2>/dev/null | grep -m1 -oE "RSSI: -?[0-9]+, Link speed: [0-9]+")
+echo M=$(grep MemAvailable /proc/meminfo)
+echo L=$(cat /sys/class/backlight/backlight/brightness) $(cat /sys/class/backlight/backlight/max_brightness)
+echo P=$(head -1 /proc/stat)
+echo X=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq)
 echo F=$(dumpsys activity activities 2>/dev/null | grep topResumedActivity | head -1)')
 	B=$(sed -n 's/^B=//p' <<<"$raspuns")
 	if [[ $B =~ ^[0-9a-f-]{36}$ ]]; then
@@ -248,13 +323,59 @@ echo F=$(dumpsys activity activities 2>/dev/null | grep topResumedActivity | hea
 			echo "$I" >"$STARE/interfata"
 		fi
 
+		# plafonul procesorului: o dată pe pornire, după ce Android a terminat de pornit
+		X=$(sed -n 's/^X=//p' <<<"$raspuns")
+		[[ $X =~ ^[0-9]+$ ]] || X=""
+		if [ -n "$PLAFON_CPU" ] && [ "$C" = 1 ] && [ "$(cat "$STARE/plafon_boot" 2>/dev/null)" != "$B" ]; then
+			pune_plafonul "$B" "$X" && X=$PLAFON_CPU
+		fi
+
 		dash=OFF
 		[[ $F == *de.ozerov.fully* ]] && dash=ON
 		# până nu s-a terminat pornirea nu judecăm ce e pe ecran
 		[ "$C" = 1 ] || dash=ON
 		[[ $T =~ ^[0-9]+$ ]] || T=0
-		jq -cn --argjson t "$T" --arg d "$dash" --argjson u "${U%.*}" \
-			'{temperatura: (($t / 100 | round) / 10), dashboard: $d, uptime: $u}' |
+
+		# măsurătorile de mai jos rămân goale dacă nu au putut fi citite; cele goale
+		# nu ajung în mesaj, iar Home Assistant păstrează valoarea dinainte
+		G=$(sed -n 's/^G=//p' <<<"$raspuns")
+		[[ $G =~ ^[0-9]+$ ]] || G=""
+		H=$(sed -n 's/^H=//p' <<<"$raspuns")
+		[[ $H =~ ^[0-9]+$ ]] || H=""
+		W=$(sed -n 's/^W=//p' <<<"$raspuns")
+		semnal="" viteza=""
+		[[ $W =~ ^RSSI:\ (-?[0-9]+),\ Link\ speed:\ ([0-9]+)$ ]] && semnal=${BASH_REMATCH[1]} viteza=${BASH_REMATCH[2]}
+		# -127 e ce raportează Android când nu e asociat
+		[ "$semnal" = -127 ] && semnal="" viteza=""
+		M=$(sed -n 's/^M=MemAvailable: *\([0-9]*\) kB$/\1/p' <<<"$raspuns")
+		L=$(sed -n 's/^L=//p' <<<"$raspuns")
+		lum=""
+		[[ $L =~ ^([0-9]+)\ ([1-9][0-9]*)$ ]] && lum=$(((BASH_REMATCH[1] * 100 + BASH_REMATCH[2] / 2) / BASH_REMATCH[2]))
+		# procesorul: cât din timp nu a stat degeaba între două întrebări (toate nucleele)
+		P=$(sed -n 's/^P=cpu  *//p' <<<"$raspuns")
+		cpu=""
+		if [[ $P =~ ^[0-9]+(\ [0-9]+){4,} ]]; then
+			read -r -a c <<<"$P"
+			tot=0
+			for v in "${c[@]}"; do tot=$((tot + v)); done
+			liber=$((c[3] + c[4]))
+			if [ "$B" = "$cpu_boot" ] && [ $tot -gt "$cpu_tot" ]; then
+				cpu=$((100 - (liber - cpu_liber) * 100 / (tot - cpu_tot)))
+			fi
+			cpu_boot=$B cpu_tot=$tot cpu_liber=$liber
+		fi
+
+		jq -cn --argjson t "$T" --arg d "$dash" --argjson u "${U%.*}" --arg g "$G" --arg h "$H" \
+			--arg semnal "$semnal" --arg viteza "$viteza" --arg m "$M" --arg lum "$lum" --arg cpu "$cpu" --arg x "$X" \
+			'def n: (tonumber? // null);
+			{temperatura: (($t / 100 | round) / 10), dashboard: $d, uptime: $u,
+			 temperatura_gpu: (($g | n) as $x | if $x == null then null else (($x / 100 | round) / 10) end),
+			 frecventa_gpu: (($h | n) as $x | if $x == null then null else ($x / 1000000 | round) end),
+			 procesor: ($cpu | n), semnal: ($semnal | n), viteza_wifi: ($viteza | n),
+			 memorie: (($m | n) as $x | if $x == null then null else ($x / 1024 | round) end),
+			 luminozitate: ($lum | n),
+			 plafon_cpu: (($x | n) as $x | if $x == null then null else ($x / 1000 | round) end)}
+			| with_entries(select(.value != null))' |
 			pub -t "$TEMA/stare" -s
 	else
 		esecuri=$((esecuri + 1))

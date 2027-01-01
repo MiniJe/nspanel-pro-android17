@@ -121,6 +121,26 @@ privacy. Hence: a newer Android, without giving up the way back.
   counts and reports. It hears; it does not understand words.
 - 16:57: the repository goes public.
 
+- 17:03 to 17:12: unplugged on purpose and moved to another spot. The boot before
+  it had run 26 h 47 min.
+- 17:20: the guard also publishes GPU temperature and frequency, CPU load,
+  Wi-Fi signal and link speed, free memory and screen brightness. The load
+  reads a steady 44 %: the animated dashboard.
+- 17:43 to 18:12: ten CPU frequency settings tried on the running panel, three
+  minutes each. Capped at 816 MHz it runs 7 °C cooler and the animation keeps
+  its 15 frames a second.
+- 19:22: the cap is set by hand, for the night. 72.9 °C before, 62.9 °C four and
+  a half minutes later.
+
+## 1 January
+
+- 09:11: the same boot, almost 14 hours with the cap. Never above 62.1 °C, no
+  restart, no alarm.
+- 09:37: the guard sets the cap itself, once after each boot.
+- 09:43: the power cable is pulled and put back. The guard reports the power
+  cut and sets the cap about 97 seconds after the kernel started. The boot
+  before it had run 16 h 30 min.
+
 ## What those days taught
 
 - Keep the factory boot chain and you keep the way out.

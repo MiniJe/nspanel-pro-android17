@@ -4,18 +4,20 @@
 
 - One panel, NSPanel Pro 86, Gen 1. Nothing here was tried on the 120 mm model or
   on a second unit. Chips differ; ours may be more or less tolerant than yours.
-- Four days of testing. The longest uninterrupted runs are 16 h 12 min open on a
-  desk and 16 h 48 min assembled (still running when read).
+- Six days of testing, 27 December to 1 January. The longest uninterrupted runs
+  are 16 h 12 min open on a desk and 26 h 47 min assembled; both ended on
+  purpose.
 - Nearly all of it with the panel open on a desk, powered from a PC's USB port.
-  Assembled, on mains, watched only over Wi-Fi: one evening and one night. That
+  Assembled, on mains, watched only over Wi-Fi: two nights and less than two days. That
   is not a long record.
 - **Not yet in the wall.** The assembled panel sits at a temporary spot next to a
   computer monitor. Its place is a wall box, instead of a light switch, and
   nothing was measured there: a wall box is a tighter, warmer place and may be
   worse for Wi-Fi.
 - Assembled, the panel ran about 4 °C warmer in the evening (average 72 °C,
-  against 68 °C on the desk) and fell back to 68 °C late at night. Room
-  temperature was not measured.
+  against 68 °C on the desk) and fell back to 68 °C late at night. With the CPU
+  capped at 816 MHz it stayed at 59 to 60 °C through the next night
+  ([guard.md](guard.md)). Room temperature was not measured.
 
 **Not understood**
 
@@ -51,7 +53,11 @@
   They differ from the ones that ran only in where they read the panel's
   address from, and in that form only the silent checks were run
   (`sunet.sh stare`, `sunet.sh deschide`, `ezsp.py stare`).
-- The parameterised version of the guard against a real panel
+- The published version of the guard against a broker, and through a reboot of
+  the panel. It ran against the panel for four minutes with publishing replaced
+  by a stub ([guard.md](guard.md)).
+- How the panel answers a touch, and how long the page takes to load, with the
+  CPU capped at 816 MHz; more than one night at that setting
   ([guard.md](guard.md)).
 
 **By design**

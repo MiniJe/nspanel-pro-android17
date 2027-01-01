@@ -18,7 +18,9 @@ What this repository adds:
 - **Stability findings.** On our panel the base image froze or panicked after
   4 minutes to 5 hours. Removing the deep CPU idle states from the device tree and
   fixing a touch-driver bug stopped that. See [docs/stability.md](docs/stability.md).
-- **A guard** that tells Home Assistant when the panel restarts and why.
+- **A guard** that tells Home Assistant when the panel restarts and why, reports
+  temperatures, load and Wi-Fi signal, and can keep the CPU capped at a cooler
+  frequency.
 
 No images are published here. They would contain an adb key and SONOFF firmware.
 You build your own, from your own panel's backup, as in the two base projects.
@@ -74,7 +76,8 @@ Details: [docs/how-it-works.md](docs/how-it-works.md).
 3. [docs/recovery.md](docs/recovery.md): what to do when it does not boot, and what
    must never be written.
 4. [docs/stability.md](docs/stability.md): the crashes, the measurements, the fix.
-5. [docs/guard.md](docs/guard.md): restart notifications in Home Assistant.
+5. [docs/guard.md](docs/guard.md): restart notifications and measurements in
+   Home Assistant, and the CPU frequency cap.
 6. [docs/peripherals.md](docs/peripherals.md): speaker, microphones and the
    Zigbee radio.
 7. [docs/timeline.md](docs/timeline.md): the whole story, in order.
